@@ -1,1 +1,69 @@
 
+name: Prepare MT5 CSV
+
+on:
+  workflow_dispatch:
+    inputs:
+      zip_path:
+        description: "Path to ZIP file"
+        required: true
+        type: string
+        default: "GPT/DATA/USTECH100M_M1_202101220000_202612220824.zip"
+
+permissions:
+  contents: read
+
+jobs:
+  extract-csv:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Extract CSV from ZIP
+        env:
+          ZIP_PATH: ${{ inputs.zip_path }}
+        run: |
+          python - <<'PY'
+          import os
+          import zipfile
+          from pathlib import Path
+          from shutil import copyfileobj
+
+          zip_path = Path(os.environ["ZIP_PATH"])
+
+          if not zip_path.is_file():
+              raise SystemExit(f"ZIP not found: {zip_path}")
+
+          output_dir = Path("prepared_csv")
+          output_dir.mkdir(exist_ok=True)
+
+          with zipfile.ZipFile(zip_path, "r") as archive:
+              files = [
+                  n for n in archive.namelist()
+                  if n.lower().endswith(".csv")
+                  and not n.endswith("/")
+              ]
+
+              if not files:
+                  raise SystemExit("No CSV found in ZIP")
+
+              for name in files:
+                  destination = output_dir / Path(name).name
+
+                  with archive.open(name) as src:
+                      with destination.open("wb") as dst:
+                          copyfileobj(src, dst)
+
+                  print(f"Extracted: {destination}")
+                  print(f"Size: {destination.stat().st_size:,} bytes")
+          PY
+
+      - name: Upload extracted CSV
+        uses: actions/upload-artifact@v4
+        with:
+          name: market-data-csv
+          path: prepared_csv/*.csv
+          if-no-files-found: error
+          retention-days: 3
